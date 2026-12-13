@@ -8,6 +8,8 @@ import dev.ankur.marketplace.ledger.LedgerUnavailableException;
 import dev.ankur.marketplace.order.client.CatalogClient;
 import dev.ankur.marketplace.order.client.PaymentClient;
 import dev.ankur.marketplace.order.domain.*;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -53,10 +55,12 @@ public class OrderService {
     private final TransactionTemplate tx;
     private final ObjectMapper json;
     private final Clock clock;
+    private final MeterRegistry meters;
 
     public OrderService(OrderRepository orders, OutboxRepository outbox, LedgerClient ledger,
                         PaymentClient payments, CatalogClient catalog, TransactionTemplate tx,
-                        ObjectMapper json, Clock clock) {
+                        ObjectMapper json, Clock clock, MeterRegistry meters) {
+        this.meters = meters;
         this.orders = orders;
         this.outbox = outbox;
         this.ledger = ledger;
@@ -67,15 +71,20 @@ public class OrderService {
         this.clock = clock;
     }
 
+    /** Times one checkout step; exposed at /actuator/metrics/checkout.step?tag=step:NAME. */
+    private <T> T timed(String step, java.util.function.Supplier<T> body) {
+        return Timer.builder("checkout.step").tag("step", step).register(meters).record(body);
+    }
+
     public PlaceResult place(String idempotencyKey, String sku, int qty) {
         var existing = orders.findByIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) return new PlaceResult(existing.get(), true);
 
-        CatalogClient.Product product = catalog.find(sku).orElseThrow(() -> new UnknownProductException(sku));
+        CatalogClient.Product product = timed("catalog", () -> catalog.find(sku)).orElseThrow(() -> new UnknownProductException(sku));
         Order order = new Order(UUID.randomUUID().toString(), idempotencyKey, sku, qty,
                 product.priceCents() * qty, clock.instant());
         try {
-            tx.executeWithoutResult(s -> orders.saveAndFlush(order));
+            timed("insert", () -> tx.execute(s -> orders.saveAndFlush(order)));
         } catch (DataIntegrityViolationException e) {
             // Same key sent twice at the same moment: the other request won the insert.
             return new PlaceResult(orders.findByIdempotencyKey(idempotencyKey).orElseThrow(), true);
@@ -85,7 +94,7 @@ public class OrderService {
         // 1. Reserve stock. Acknowledged only after a majority of ledger nodes have it on disk.
         LedgerResponse reserved;
         try {
-            reserved = ledger.reserve(id, sku, qty);
+            reserved = timed("reserve", () -> ledger.reserve(id, sku, qty));
         } catch (LedgerUnavailableException e) {
             log.warn("Ledger unavailable reserving {}: {}", id, e.getMessage());
             return new PlaceResult(releaseAndFinish(id, OrderStatus.FAILED, "inventory ledger unavailable"), false);
@@ -97,7 +106,7 @@ public class OrderService {
         }
 
         // 2. Charge. Fails fast when the payment circuit is open.
-        PaymentClient.Outcome paid = payments.charge(id, order.getAmountCents());
+        PaymentClient.Outcome paid = timed("charge", () -> payments.charge(id, order.getAmountCents()));
         switch (paid) {
             case CAPTURED -> { }
             case DECLINED -> {
@@ -114,8 +123,8 @@ public class OrderService {
 
         // 3. Commit the reservation.
         try {
-            LedgerResponse committed = ledger.commit(id);
-            if (committed.isOk()) return new PlaceResult(finish(id, OrderStatus.CONFIRMED, null), false);
+            LedgerResponse committed = timed("commit", () -> ledger.commit(id));
+            if (committed.isOk()) return new PlaceResult(timed("finish", () -> finish(id, OrderStatus.CONFIRMED, null)), false);
             // The reconciler released this reservation because we were too slow. Refund.
             payments.voidCharge(id);
             return new PlaceResult(finish(id, OrderStatus.FAILED, "reservation " + committed.code()), false);

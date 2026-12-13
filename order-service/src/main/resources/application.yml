@@ -15,6 +15,9 @@ spring:
     password: ${DB_PASSWORD:marketplace}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:40}
+      # READ COMMITTED: the outbox publisher's SELECT ... FOR UPDATE SKIP LOCKED must not take
+      # gap locks, or it would block every checkout's outbox INSERT while it waits for Kafka.
+      transaction-isolation: TRANSACTION_READ_COMMITTED
   jpa:
     open-in-view: false
     hibernate:

@@ -37,6 +37,7 @@ public class PaymentClient {
     private final RestClient http;
     private final CircuitBreaker breaker;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public PaymentClient(MarketplaceProperties props) {
         this(props.paymentUrl(), Duration.ofMillis(props.paymentTimeoutMs()), defaultBreakerConfig());
     }

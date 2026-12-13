@@ -1,0 +1,27 @@
+{
+  "sku": "itm-4732458d-36a",
+  "confirmedOrders": 15682,
+  "confirmedQty": 15682,
+  "ordersByStatus": {
+    "PENDING": 0,
+    "PAID_PENDING_COMMIT": 0,
+    "CONFIRMED": 15682,
+    "REJECTED_OUT_OF_STOCK": 0,
+    "PAYMENT_FAILED": 0,
+    "FAILED": 0
+  },
+  "ledger": {
+    "reserved": 0,
+    "committed": 15682,
+    "total": 1000000,
+    "available": 984318
+  },
+  "outboxUnpublished": 6582
+}
+k6 saw 15682 confirmed; database has 15682 confirmed (0 settled later by the reconciler or lost replies)
+[PASS] never oversold (available >= 0)
+[PASS] units conserved (available + reserved + committed == total)
+[PASS] no units left reserved
+[PASS] no orders left pending
+[PASS] MySQL confirmed qty == ledger committed
+[PASS] every k6-confirmed order is CONFIRMED in MySQL

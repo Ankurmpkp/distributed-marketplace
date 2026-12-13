@@ -1,0 +1,6 @@
+07:58:08 killing Raft leader ledger-2 (SIGKILL, no clean shutdown)
+07:58:09 new leader: ledger-1
+07:58:48 restarting ledger-2
+{"id":"n1","role":"LEADER","leader":"n1","term":3,"lastApplied":105997}
+{"id":"n2","role":"FOLLOWER","leader":"n1","term":3,"lastApplied":105997}
+{"id":"n3","role":"FOLLOWER","leader":"n1","term":3,"lastApplied":105997}

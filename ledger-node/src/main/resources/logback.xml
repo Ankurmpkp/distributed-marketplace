@@ -1,0 +1,9 @@
+<configuration>
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{30} - %msg%n</pattern></encoder>
+  </appender>
+  <!-- Ratis and gRPC are very chatty at DEBUG; logging every append slows the ledger badly. -->
+  <logger name="org.apache.ratis" level="WARN"/>
+  <logger name="dev.ankur" level="INFO"/>
+  <root level="INFO"><appender-ref ref="OUT"/></root>
+</configuration>

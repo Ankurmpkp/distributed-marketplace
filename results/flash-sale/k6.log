@@ -1,0 +1,5 @@
+time="2026-12-13T07:59:06Z" level=info msg="SKU itm-f2a60ba7-c2a" source=console
+
+checkout: 7567 requests, 249.5 req/s
+  confirmed=2000 out_of_stock=5498 payment_failed=0 unavailable=0 replays=67
+  POST /orders latency ms: avg=198.1 p50=185.6 p95=327.6 p99=378.2 max=498.8
