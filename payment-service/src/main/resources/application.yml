@@ -1,0 +1,17 @@
+server:
+  port: ${PORT:8083}
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+payment:
+  latency-ms: ${PAYMENT_LATENCY_MS:20}
+  failure-rate: ${PAYMENT_FAILURE_RATE:0.0}
+  decline-above-cents: ${PAYMENT_DECLINE_ABOVE_CENTS:1000000}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
