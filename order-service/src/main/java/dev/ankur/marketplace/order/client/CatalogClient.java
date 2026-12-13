@@ -10,10 +10,11 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
 
-/** Looks up product prices. The catalog serves them from a Redis cache. */
+/** Looks up item prices. The catalog serves them from a Redis cache. */
 @Component
 public class CatalogClient {
 
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public record Product(String sku, String name, long priceCents) {}
 
     private final RestClient http;
@@ -26,7 +27,7 @@ public class CatalogClient {
     }
 
     public Optional<Product> find(String sku) {
-        return Optional.ofNullable(http.get().uri("/products/{sku}", sku)
+        return Optional.ofNullable(http.get().uri("/items/{sku}", sku)
                 .retrieve()
                 .onStatus(s -> s.value() == 404, (req, res) -> { })
                 .body(Product.class))

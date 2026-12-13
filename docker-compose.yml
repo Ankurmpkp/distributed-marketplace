@@ -1,0 +1,127 @@
+name: marketplace
+
+x-ledger: &ledger
+  build: { context: ., target: ledger-node }
+  image: marketplace/ledger-node
+  environment: &ledger-env
+    PEERS: n1=ledger-1:9871,n2=ledger-2:9871,n3=ledger-3:9871
+    DATA_DIR: /data
+    STATUS_PORT: "8080"
+    JAVA_OPTS: -Xmx256m
+  healthcheck:
+    test: ["CMD", "curl", "-fs", "http://localhost:8080/status"]
+    interval: 3s
+    retries: 20
+  restart: "no"
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_USER: marketplace
+      MYSQL_PASSWORD: marketplace
+    volumes:
+      - ./docker/mysql-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["3306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 6
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      retries: 30
+
+  ledger-1:
+    <<: *ledger
+    environment: { <<: *ledger-env, NODE_ID: n1 }
+    volumes: [ledger-1:/data]
+    ports: ["9101:8080"]
+  ledger-2:
+    <<: *ledger
+    environment: { <<: *ledger-env, NODE_ID: n2 }
+    volumes: [ledger-2:/data]
+    ports: ["9102:8080"]
+  ledger-3:
+    <<: *ledger
+    environment: { <<: *ledger-env, NODE_ID: n3 }
+    volumes: [ledger-3:/data]
+    ports: ["9103:8080"]
+
+  payment-service:
+    build: { context: ., target: payment-service }
+    image: marketplace/payment-service
+    environment:
+      PAYMENT_LATENCY_MS: ${PAYMENT_LATENCY_MS:-20}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.0}
+      JAVA_OPTS: -Xmx256m
+    ports: ["8083:8083"]
+    healthcheck: &spring-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health"]
+      interval: 3s
+      retries: 40
+
+  catalog-service:
+    build: { context: ., target: catalog-service }
+    image: marketplace/catalog-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/catalog
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_PEERS: n1=ledger-1:9871,n2=ledger-2:9871,n3=ledger-3:9871
+      JAVA_OPTS: -Xmx512m
+    ports: ["8081:8081"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      redis: { condition: service_started }
+      ledger-1: { condition: service_healthy }
+      ledger-2: { condition: service_healthy }
+      ledger-3: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
+
+  order-service:
+    build: { context: ., target: order-service }
+    image: marketplace/order-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/orders
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_PEERS: n1=ledger-1:9871,n2=ledger-2:9871,n3=ledger-3:9871
+      CATALOG_URL: http://catalog-service:8081
+      PAYMENT_URL: http://payment-service:8083
+      JAVA_OPTS: -Xmx768m
+    ports: ["8082:8082"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8082/actuator/health"]
+
+volumes:
+  ledger-1:
+  ledger-2:
+  ledger-3:
